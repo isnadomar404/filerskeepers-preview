@@ -1,7 +1,7 @@
 // Serves the decrypted site from Cache Storage. Until the right password has been entered
 // the cache is empty, so every request falls through to the network (the locked login page).
-// 29d51b942a4d is replaced per deploy, so a new deploy clears the old unlocked copy.
-const CACHE = "fk-preview-29d51b942a4d";
+// 6a06bc0d63af is replaced per deploy, so a new deploy clears the old unlocked copy.
+const CACHE = "fk-preview-6a06bc0d63af";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) =>
