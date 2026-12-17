@@ -1,7 +1,7 @@
 // Serves the decrypted site from Cache Storage. Until the right password has been entered
 // the cache is empty, so every request falls through to the network (the locked login page).
-// eabbf39940ef is replaced per deploy, so a new deploy clears the old unlocked copy.
-const CACHE = "fk-preview-eabbf39940ef";
+// b5bd60ff8dd7 is replaced per deploy, so a new deploy clears the old unlocked copy.
+const CACHE = "fk-preview-b5bd60ff8dd7";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) =>
@@ -23,7 +23,8 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
   const scope = new URL(self.registration.scope).pathname;
   if (!url.pathname.startsWith(scope)) return;
-  let path = url.pathname.slice(scope.length);
+  // Decode so "%5B...path%5D" matches the "[...path]" folder name the files were stored under.
+  let path = decodeURIComponent(url.pathname.slice(scope.length));
   if (path === "sw.js" || path === "site.enc") return;
   if (path === "" || path.endsWith("/")) path += "index.html";
   e.respondWith(
