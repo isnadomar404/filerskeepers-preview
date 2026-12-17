@@ -48,7 +48,7 @@
 </main>
 <script>
 (() => {
-  const CACHE = "fk-preview-b5bd60ff8dd7";
+  const CACHE = "fk-preview-29d51b942a4d";
   const TYPES = { html:"text/html; charset=utf-8", js:"text/javascript", css:"text/css", json:"application/json",
     txt:"text/plain; charset=utf-8", svg:"image/svg+xml", png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg",
     webp:"image/webp", ico:"image/x-icon", woff:"font/woff", woff2:"font/woff2" };
@@ -57,20 +57,34 @@
         go = document.getElementById("go"), msg = document.getElementById("msg");
   const say = (t, info) => { msg.textContent = t; msg.className = "msg" + (info ? " info" : ""); };
 
-  if (!("serviceWorker" in navigator) || !window.crypto || !crypto.subtle) {
-    say("This browser can't open the preview. Please use a recent Chrome, Edge, Firefox or Safari.");
+  const BROWSERS = "Open the link in Chrome, Edge, Firefox or Safari, in a normal (not private) window.";
+  if (!window.crypto || !crypto.subtle || !window.caches || !("serviceWorker" in navigator)) {
+    say("This browser can't open the preview. " + BROWSERS);
     go.disabled = true; return;
   }
-  const swReady = navigator.serviceWorker.register(scope + "sw.js", { scope }).then(() => navigator.serviceWorker.ready);
+  // Register early, but if it fails (network hiccup, blocked) try again on submit instead of failing forever.
+  let swReady = null;
+  const registerSW = () => (swReady ||= navigator.serviceWorker.register(scope + "sw.js", { scope })
+    .then(() => navigator.serviceWorker.ready)
+    .catch((err) => { swReady = null; throw err; }));
+  registerSW().catch(() => {});
+  const step = async (name, fn) => {
+    try { return await fn(); } catch (err) { err.step = name; throw err; }
+  };
 
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!pw.value) { pw.setAttribute("aria-invalid", "true"); say("Enter the password."); pw.focus(); return; }
     go.disabled = true; pw.removeAttribute("aria-invalid"); say("Unlocking…", true);
     try {
-      const buf = new Uint8Array(await (await fetch(scope + "site.enc", { cache: "no-store" })).arrayBuffer());
-      const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + new DataView(buf.buffer).getUint32(0))));
-      const body = buf.subarray(4 + new DataView(buf.buffer).getUint32(0));
+      const buf = await step("download", async () => {
+        const res = await fetch(scope + "site.enc", { cache: "no-store" });
+        if (!res.ok) throw new Error("site.enc " + res.status);
+        return new Uint8Array(await res.arrayBuffer());
+      });
+      const hlen = new DataView(buf.buffer).getUint32(0);
+      const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + hlen)));
+      const body = buf.subarray(4 + hlen);
       const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
       const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw.value), "PBKDF2", false, ["deriveKey"]);
       const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: b64(head.salt), iterations: head.iterations },
@@ -83,17 +97,25 @@
       const ilen = new DataView(plain.buffer).getUint32(0);
       const index = JSON.parse(new TextDecoder().decode(plain.subarray(4, 4 + ilen)));
       const data = plain.subarray(4 + ilen);
-      await swReady;
-      await caches.delete(CACHE);
-      const cache = await caches.open(CACHE);
-      await Promise.all(Object.entries(index).map(([path, [off, len]]) => {
-        const ext = path.split(".").pop().toLowerCase();
-        return cache.put(scope + path, new Response(data.slice(off, off + len),
-          { headers: { "Content-Type": TYPES[ext] || "application/octet-stream" } }));
-      }));
+      await step("serviceworker", registerSW);
+      await step("storage", async () => {
+        await caches.delete(CACHE);
+        const cache = await caches.open(CACHE);
+        await Promise.all(Object.entries(index).map(([path, [off, len]]) => {
+          const ext = path.split(".").pop().toLowerCase();
+          return cache.put(scope + path, new Response(data.slice(off, off + len),
+            { headers: { "Content-Type": TYPES[ext] || "application/octet-stream" } }));
+        }));
+      });
       location.replace(scope + location.hash);
     } catch (err) {
-      console.error(err); go.disabled = false; say("Something went wrong loading the preview. Reload the page and try again.");
+      console.error("Preview unlock failed at step:", err.step || "unpack", err);
+      go.disabled = false;
+      say({
+        download: "The preview couldn't be downloaded. Check your connection and try again.",
+        serviceworker: "Your browser blocked the preview from starting (service workers are turned off, often in private windows or by privacy settings or extensions). " + BROWSERS,
+        storage: "Your browser didn't allow the preview to be stored. Free up some disk space or leave private browsing, then try again.",
+      }[err.step] || "Something went wrong opening the preview. Reload the page and try again.");
     }
   });
 })();
