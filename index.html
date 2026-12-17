@@ -48,7 +48,7 @@
 </main>
 <script>
 (() => {
-  const CACHE = "fk-preview-6a06bc0d63af";
+  const CACHE = "fk-preview-198cfd3075ac";
   const TYPES = { html:"text/html; charset=utf-8", js:"text/javascript", css:"text/css", json:"application/json",
     txt:"text/plain; charset=utf-8", svg:"image/svg+xml", png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg",
     webp:"image/webp", ico:"image/x-icon", woff:"font/woff", woff2:"font/woff2" };
@@ -97,7 +97,15 @@
       const ilen = new DataView(plain.buffer).getUint32(0);
       const index = JSON.parse(new TextDecoder().decode(plain.subarray(4, 4 + ilen)));
       const data = plain.subarray(4 + ilen);
-      await step("serviceworker", registerSW);
+      await step("serviceworker", async () => {
+        await registerSW();
+        if (!navigator.serviceWorker.controller) {
+          await new Promise((resolve) => {
+            navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true });
+            setTimeout(resolve, 3000);
+          });
+        }
+      });
       await step("storage", async () => {
         await caches.delete(CACHE);
         const cache = await caches.open(CACHE);
